@@ -158,6 +158,116 @@ public class SerializerUtilsPrimitiveSerializationTests {
         return String.format("0x%04X", bFloat16Bits);
     }
 
+    @Test(dataProvider = "outOfRangeIntegerValues", expectedExceptions = IllegalArgumentException.class)
+    public void testSerializeIntegerColumnRejectsOutOfRangeValue(String type, Object value) throws IOException {
+        serializeSingleValue(type, value);
+    }
+
+    @DataProvider(name = "outOfRangeIntegerValues")
+    private Object[][] outOfRangeIntegerValues() {
+        return new Object[][] {
+                // one past each bound
+                {"Int8", 128L}, {"Int8", -129L},
+                {"Int16", 32768L}, {"Int16", -32769L},
+                {"Int32", 2147483648L}, {"Int32", -2147483649L},
+                {"UInt8", 256L}, {"UInt8", -1L},
+                {"UInt16", 65536L}, {"UInt16", -1L},
+                {"UInt32", 4294967296L}, {"UInt32", -1L},
+
+                // values whose low bits land back inside the target range
+                {"Int8", 4294967296L},   // 2^32
+                {"Int16", 4294967296L},
+                {"Int32", 8589934592L},  // 2^33
+                {"UInt8", 4294967296L},
+                {"UInt16", 4294967296L},
+
+                // beyond long range
+                {"Int64", new BigInteger("9223372036854775808")},
+                {"Int64", new BigInteger("-9223372036854775809")},
+                {"Int64", new BigInteger("18446744073709551616")}, // 2^64
+                {"Int32", new BigInteger("18446744073709551616")},
+
+                // Numbers that are not a BigInteger
+                {"UInt64", new BigDecimal("18446744073709551616")},
+                {"UInt64", new CustomNumber("18446744073709551616")},
+                {"Int64", new BigDecimal("9223372036854775808")},
+                {"Int32", new CustomNumber("8589934592")},
+        };
+    }
+
+    @Test(dataProvider = "nonFiniteValuesForIntegerColumns", expectedExceptions = IllegalArgumentException.class)
+    public void testSerializeIntegerColumnRejectsNonFiniteValue(String type, Object value) throws IOException {
+        serializeSingleValue(type, value);
+    }
+
+    @DataProvider(name = "nonFiniteValuesForIntegerColumns")
+    private Object[][] nonFiniteValuesForIntegerColumns() {
+        return new Object[][] {
+                {"Int32", Double.NaN},
+                {"Int32", Double.POSITIVE_INFINITY},
+                {"Int32", Double.NEGATIVE_INFINITY},
+                {"Int64", Float.NaN},
+                {"Int64", Float.POSITIVE_INFINITY},
+                {"UInt64", Double.NaN},
+        };
+    }
+
+    @Test(dataProvider = "integerBoundaryValues")
+    public void testSerializeIntegerColumnAcceptsBoundaryValues(String type, Object value, String expected)
+            throws IOException {
+        RowBinaryWithNamesAndTypesFormatReader reader = serializeSingleValue(type, value);
+
+        reader.next();
+
+        Assert.assertEquals(reader.getBigInteger("value"), new BigInteger(expected));
+    }
+
+    @DataProvider(name = "integerBoundaryValues")
+    private Object[][] integerBoundaryValues() {
+        // the exact bounds must still be accepted
+        return new Object[][] {
+                {"Int8", (int) Byte.MAX_VALUE, "127"},
+                {"Int8", (int) Byte.MIN_VALUE, "-128"},
+                {"Int16", (int) Short.MAX_VALUE, "32767"},
+                {"Int16", (int) Short.MIN_VALUE, "-32768"},
+                {"Int32", Integer.MAX_VALUE, "2147483647"},
+                {"Int32", Integer.MIN_VALUE, "-2147483648"},
+                {"Int32", (long) Integer.MAX_VALUE, "2147483647"},
+                {"Int32", BigInteger.valueOf(Integer.MIN_VALUE), "-2147483648"},
+                {"Int64", Long.MAX_VALUE, "9223372036854775807"},
+                {"Int64", Long.MIN_VALUE, "-9223372036854775808"},
+                {"Int64", new BigInteger("9223372036854775807"), "9223372036854775807"},
+                {"UInt8", 255, "255"},
+                {"UInt16", 65535, "65535"},
+                {"UInt32", 4294967295L, "4294967295"},
+                {"UInt64", 0, "0"},
+                {"UInt64", new BigInteger("18446744073709551615"), "18446744073709551615"},
+        };
+    }
+
+    @Test(dataProvider = "fractionalValuesForIntegerColumns")
+    public void testSerializeIntegerColumnStillTruncatesFraction(String type, Object value, long expected)
+            throws IOException {
+        RowBinaryWithNamesAndTypesFormatReader reader = serializeSingleValue(type, value);
+
+        reader.next();
+
+        Assert.assertEquals(reader.getLong("value"), expected);
+    }
+
+    @DataProvider(name = "fractionalValuesForIntegerColumns")
+    private Object[][] fractionalValuesForIntegerColumns() {
+        // only the magnitude is checked; a fraction is still truncated toward zero
+        return new Object[][] {
+                {"Int32", 3.7d, 3L},
+                {"Int32", -3.7d, -3L},
+                {"Int32", new BigDecimal("3.9"), 3L},
+                {"Int32", new BigDecimal("-3.9"), -3L},
+                {"Int64", 2.5f, 2L},
+                {"Int64", new CustomNumber("7.9"), 7L},
+        };
+    }
+
     private RowBinaryWithNamesAndTypesFormatReader serializeSingleValue(String type, Object value)
             throws IOException {
         return serializeColumn(type, new Object[]{value});

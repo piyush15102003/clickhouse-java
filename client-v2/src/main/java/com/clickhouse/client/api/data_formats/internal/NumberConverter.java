@@ -95,11 +95,20 @@ public class NumberConverter {
         }
     }
 
+    /**
+     * Converts a value to a {@link BigInteger} without narrowing it first. A fractional value is still truncated
+     * toward zero, but the magnitude is preserved: a value that does not fit in a {@code long} is no longer silently
+     * wrapped to a different number.
+     *
+     * @param value value to convert
+     * @return the value as a BigInteger
+     */
     public static BigInteger toBigInteger(Object value) {
         if (value instanceof BigInteger) {
             return (BigInteger) value;
         } else if (value instanceof Number) {
-            return BigInteger.valueOf(((Number) value).longValue());
+            // toBigDecimal keeps the full magnitude of every Number, unlike longValue()
+            return toBigDecimal(value).toBigInteger();
         } else if (value instanceof Boolean) {
             return (Boolean) value ? BigInteger.ONE : BigInteger.ZERO;
         } else if (value instanceof String) {

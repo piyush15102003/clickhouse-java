@@ -1050,8 +1050,10 @@ public class SerializerUtils {
     public static Integer convertToInteger(Object value) {
         if (value instanceof Integer) {
             return (Integer) value;
+        } else if (value instanceof Byte || value instanceof Short) {
+            return ((Number) value).intValue(); // always fits
         } else if (value instanceof Number) {
-            return ((Number) value).intValue();
+            return (int) toLongInRange(value, Integer.MIN_VALUE, Integer.MAX_VALUE, "a 32-bit integer");
         } else if (value instanceof String) {
             return Integer.parseInt((String) value);
         } else if (value instanceof Boolean) {
@@ -1064,8 +1066,10 @@ public class SerializerUtils {
     public static Long convertToLong(Object value) {
         if (value instanceof Long) {
             return (Long) value;
+        } else if (value instanceof Byte || value instanceof Short || value instanceof Integer) {
+            return ((Number) value).longValue(); // always fits
         } else if (value instanceof Number) {
-            return ((Number) value).longValue();
+            return toLongInRange(value, Long.MIN_VALUE, Long.MAX_VALUE, "a 64-bit integer");
         } else if (value instanceof String) {
             return Long.parseLong((String) value);
         } else if (value instanceof Boolean) {
@@ -1073,6 +1077,39 @@ public class SerializerUtils {
         } else {
             throw new IllegalArgumentException("Cannot convert " + value + " to Long");
         }
+    }
+
+    /**
+     * Narrows a {@link Number} to a {@code long} only when its value fits between {@code min} and {@code max}.
+     * {@code Number#intValue()} and {@code Number#longValue()} drop the high bits instead, which turns an
+     * out-of-range argument into a different, valid-looking number and lets it reach the server unnoticed. A
+     * fractional value is still truncated toward zero, as before; only the magnitude is checked here.
+     *
+     * @param value     value to narrow, already known to be a Number
+     * @param min       smallest accepted value, inclusive
+     * @param max       largest accepted value, inclusive
+     * @param rangeName range named in the error message
+     * @return the value as a long
+     * @throws IllegalArgumentException if the value is outside the range
+     */
+    private static long toLongInRange(Object value, long min, long max, String rangeName) {
+        if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+            long narrowed = ((Number) value).longValue();
+            if (narrowed < min || narrowed > max) {
+                throw outOfRange(value, rangeName);
+            }
+            return narrowed;
+        }
+
+        BigInteger exact = NumberConverter.toBigInteger(value);
+        if (exact.compareTo(BigInteger.valueOf(min)) < 0 || exact.compareTo(BigInteger.valueOf(max)) > 0) {
+            throw outOfRange(value, rangeName);
+        }
+        return exact.longValue();
+    }
+
+    private static IllegalArgumentException outOfRange(Object value, String rangeName) {
+        return new IllegalArgumentException("Value " + value + " is out of range for " + rangeName);
     }
 
     public static String convertToString(Object value) {
