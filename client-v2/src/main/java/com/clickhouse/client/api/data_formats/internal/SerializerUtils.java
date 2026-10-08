@@ -1050,6 +1050,12 @@ public class SerializerUtils {
     public static Integer convertToInteger(Object value) {
         if (value instanceof Integer) {
             return (Integer) value;
+        } else if (value instanceof Long) {
+            long narrowed = (Long) value;
+            if (narrowed < Integer.MIN_VALUE || narrowed > Integer.MAX_VALUE) {
+                throw outOfRange(value, "a 32-bit integer");
+            }
+            return (int) narrowed;
         } else if (value instanceof Byte || value instanceof Short) {
             return ((Number) value).intValue(); // always fits
         } else if (value instanceof Number) {
@@ -1102,10 +1108,17 @@ public class SerializerUtils {
         }
 
         BigInteger exact = NumberConverter.toBigInteger(value);
-        if (exact.compareTo(BigInteger.valueOf(min)) < 0 || exact.compareTo(BigInteger.valueOf(max)) > 0) {
+        // bitLength() is 63 for both Long.MIN_VALUE and Long.MAX_VALUE, so anything wider cannot fit a long
+        // bound and longValue() below would wrap. Checking it first keeps this to one scan plus two long
+        // comparisons, instead of boxing both bounds into BigInteger and comparing.
+        if (exact.bitLength() > 63) {
             throw outOfRange(value, rangeName);
         }
-        return exact.longValue();
+        long narrowed = exact.longValue();
+        if (narrowed < min || narrowed > max) {
+            throw outOfRange(value, rangeName);
+        }
+        return narrowed;
     }
 
     private static IllegalArgumentException outOfRange(Object value, String rangeName) {
